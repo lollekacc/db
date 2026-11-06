@@ -55,11 +55,13 @@ const contentTypes = {
   '.jpg': 'image/jpeg',
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.mp4': 'video/mp4',
   '.pdf': 'application/pdf',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
   '.webp': 'image/webp',
+  '.webm': 'video/webm',
 };
 
 const isInsideRoot = (filePath, root = ROOT) => filePath === root || filePath.startsWith(`${root}${path.sep}`);
@@ -451,14 +453,39 @@ const sendStaticFile = (request, response, requestUrl, root = ROOT) => {
       'Content-Type': contentTypes[path.extname(filePath)] || 'application/octet-stream',
       'Content-Length': stat.size,
     };
+    const isVideo = ['.mp4', '.webm'].includes(path.extname(filePath));
+    let start = 0;
+    let end = stat.size - 1;
+    let status = 200;
+    if (isVideo) {
+      headers['Accept-Ranges'] = 'bytes';
+      if (request.method === 'GET' && request.headers.range && !request.headers['if-range']) {
+        const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range);
+        if (range && (range[1] || range[2])) {
+          start = range[1] ? Number(range[1]) : Math.max(0, stat.size - Number(range[2]));
+          end = range[1] && range[2] ? Math.min(Number(range[2]), stat.size - 1) : stat.size - 1;
+        }
+        if (!range || (!range[1] && !range[2]) || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= stat.size) {
+          response.writeHead(416, { 'Content-Range': `bytes */${stat.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': 0 });
+          response.end();
+          return;
+        }
+        status = 206;
+        headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`;
+        headers['Content-Length'] = end - start + 1;
+      }
+    }
 
-    response.writeHead(200, headers);
-    if (request.method === 'HEAD') {
+    response.writeHead(status, headers);
+    if (request.method === 'HEAD' || stat.size === 0) {
       response.end();
       return;
     }
 
-    fs.createReadStream(filePath).on('error', () => response.destroy()).pipe(response);
+    const stream = fs.createReadStream(filePath, { start, end });
+    stream.on('error', () => response.destroy());
+    response.on('close', () => stream.destroy());
+    stream.pipe(response);
   });
 };
 
