@@ -31,6 +31,7 @@ const {
   getPlans,
 } = require('./offer-service');
 const { createChatCompletion } = require('./chat-service');
+const { getLaptops, adviseLaptops } = require('./laptop-service');
 const { createVoiceSession } = require('./voice-service');
 const { normalizeQualification } = require('./qualification-service');
 const { buildFeaturedCartItem, getFeaturedOffers } = require('./featured-offers');
@@ -55,6 +56,8 @@ const contentTypes = {
   '.jpg': 'image/jpeg',
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
   '.pdf': 'application/pdf',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
@@ -123,6 +126,20 @@ const handleApi = async (request, response, requestUrl, context = {}) => {
     if (pathname === '/api/health') {
       if (!requireMethod(request, response, 'GET')) return true;
       sendJson(response, 200, { ok: true });
+      return true;
+    }
+
+    if (pathname === '/api/laptops') {
+      if (!requireMethod(request, response, 'GET')) return true;
+      sendJson(response, 200, getLaptops());
+      return true;
+    }
+
+    if (pathname === '/api/laptops/advice') {
+      if (!requireMethod(request, response, 'POST')) return true;
+      const rate = context.legacyLimiter.consume(`laptops:${request.socket?.remoteAddress || 'unknown'}`, 15);
+      if (!rate.allowed) throw Object.assign(new Error('För många frågor. Försök igen om en stund.'), { statusCode: 429 });
+      sendJson(response, 200, await adviseLaptops(await readJsonBody(request), { aiEnabled: !context.publicPreview }));
       return true;
     }
 
@@ -450,15 +467,35 @@ const sendStaticFile = (request, response, requestUrl, root = ROOT) => {
     const headers = {
       'Content-Type': contentTypes[path.extname(filePath)] || 'application/octet-stream',
       'Content-Length': stat.size,
+      'Accept-Ranges': 'bytes',
     };
+    let start = 0;
+    let end = stat.size - 1;
+    let status = 200;
+    const range = request.method === 'GET' && !request.headers['if-range']
+      ? /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || '') : null;
+    if (range && (range[1] || range[2])) {
+      start = range[1] ? Number(range[1]) : Math.max(0, stat.size - Number(range[2]));
+      end = range[1] && range[2] ? Math.min(Number(range[2]), stat.size - 1) : stat.size - 1;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= stat.size) {
+        response.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}`, 'Content-Length': 0 });
+        response.end();
+        return;
+      }
+      status = 206;
+      headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`;
+      headers['Content-Length'] = end - start + 1;
+    }
 
-    response.writeHead(200, headers);
+    response.writeHead(status, headers);
     if (request.method === 'HEAD') {
       response.end();
       return;
     }
 
-    fs.createReadStream(filePath).on('error', () => response.destroy()).pipe(response);
+    const stream = fs.createReadStream(filePath, status === 206 ? { start, end } : {});
+    response.on('close', () => stream.destroy());
+    stream.on('error', () => response.destroy()).pipe(response);
   });
 };
 
@@ -575,6 +612,7 @@ const createServer = (options = {}) => {
       platformError,
       correlationId,
       legacyLimiter,
+      publicPreview,
     });
     if (!handledApi) sendStaticFile(request, response, requestUrl, options.staticRoot || ROOT);
   });

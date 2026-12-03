@@ -1,0 +1,130 @@
+[
+  {
+    "id": "everyday-14",
+    "name": "Everyday 14",
+    "price": 5990,
+    "cpu": "4-kärnig processor",
+    "ram": 8,
+    "storage": 256,
+    "screen": "14 tum · Full HD",
+    "weight": 1.45,
+    "tags": [
+      "vardag",
+      "studier"
+    ],
+    "description": "För webben, videosamtal och dokument. Ett enkelt val för lättare vardagsuppgifter.",
+    "limitation": "8 GB arbetsminne ger mindre utrymme för många tunga program samtidigt.",
+    "gpu": "Integrerad grafik",
+    "os": "Windows (demokonfiguration)",
+    "image": "/images/laptop-demo.svg",
+    "color": "#93b3cd",
+    "demo": true
+  },
+  {
+    "id": "study-14",
+    "name": "Study 14",
+    "price": 7990,
+    "cpu": "6-kärnig processor",
+    "ram": 16,
+    "storage": 512,
+    "screen": "14 tum · Full HD",
+    "weight": 1.3,
+    "tags": [
+      "studier",
+      "arbete",
+      "vardag"
+    ],
+    "description": "Mer utrymme för uppsatser, många flikar och digitala föreläsningar i ett lätt format.",
+    "limitation": "Integrerad grafik är främst avsedd för vardagsarbete, inte krävande spel.",
+    "gpu": "Integrerad grafik",
+    "os": "Windows (demokonfiguration)",
+    "image": "/images/laptop-demo.svg",
+    "color": "#a8bead",
+    "demo": true
+  },
+  {
+    "id": "work-15",
+    "name": "Work 15",
+    "price": 9990,
+    "cpu": "8-kärnig processor",
+    "ram": 16,
+    "storage": 512,
+    "screen": "15,6 tum · Full HD",
+    "weight": 1.65,
+    "tags": [
+      "arbete",
+      "studier"
+    ],
+    "description": "En större arbetsyta för kalkylblad, möten och flera program sida vid sida.",
+    "limitation": "Större och tyngre än 14-tumsalternativen.",
+    "gpu": "Integrerad grafik",
+    "os": "Windows (demokonfiguration)",
+    "image": "/images/laptop-demo.svg",
+    "color": "#9fabc0",
+    "demo": true
+  },
+  {
+    "id": "air-13",
+    "name": "Travel 13",
+    "price": 11990,
+    "cpu": "8-kärnig processor",
+    "ram": 16,
+    "storage": 512,
+    "screen": "13,3 tum · QHD",
+    "weight": 1.1,
+    "tags": [
+      "resa",
+      "arbete",
+      "studier"
+    ],
+    "description": "Kompakt format och låg vikt för dig som ofta tar datorn med dig.",
+    "limitation": "Den mindre skärmen ger mindre arbetsyta.",
+    "gpu": "Integrerad grafik",
+    "os": "Windows (demokonfiguration)",
+    "image": "/images/laptop-demo.svg",
+    "color": "#b4a4c7",
+    "demo": true
+  },
+  {
+    "id": "create-16",
+    "name": "Creator 16",
+    "price": 15990,
+    "cpu": "12-kärnig processor",
+    "ram": 32,
+    "storage": 1024,
+    "screen": "16 tum · QHD",
+    "weight": 2.0,
+    "tags": [
+      "skapande",
+      "arbete"
+    ],
+    "description": "Gott om arbetsminne och lagring för större projekt, bildarbete och multitasking.",
+    "limitation": "Programkompatibilitet och faktisk prestanda behöver kontrolleras för den slutliga modellen.",
+    "gpu": "Integrerad grafik",
+    "os": "Windows (demokonfiguration)",
+    "image": "/images/laptop-demo.svg",
+    "color": "#93a99a",
+    "demo": true
+  },
+  {
+    "id": "play-16",
+    "name": "Gaming 16",
+    "price": 17990,
+    "cpu": "12-kärnig processor",
+    "ram": 32,
+    "storage": 1024,
+    "screen": "16 tum · QHD · 165 Hz",
+    "weight": 2.4,
+    "tags": [
+      "spel",
+      "skapande"
+    ],
+    "description": "Separat grafik och en skärm med hög uppdateringsfrekvens för spel och grafikarbete.",
+    "limitation": "Tyngre att bära. Bildfrekvens kan inte bedömas utan exakt grafikkort och spel.",
+    "gpu": "Separat grafik",
+    "os": "Windows (demokonfiguration)",
+    "image": "/images/laptop-demo.svg",
+    "color": "#9796c8",
+    "demo": true
+  }
+]

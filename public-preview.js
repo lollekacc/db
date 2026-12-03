@@ -1,4 +1,5 @@
 const previewRoutes = new Map([
+  ['/api/laptops', 'GET'], ['/api/laptops/advice', 'POST'],
   ['/api/health', 'GET'], ['/api/featured-offers', 'GET'],
   ['/api/mobile/plans', 'GET'], ['/api/mobile/operator-offers', 'GET'],
   ['/api/broadband/offers', 'GET'], ['/api/featured-offers/cart-item', 'POST'],
