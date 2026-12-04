@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { readEvents, replyPrefix } = require('./chat-stream');
+const { readEvents, replyState } = require('./chat-stream');
 const { buildChatInstructions } = require('./chat-instructions');
 
 const { calculateOfferOptions } = require('./offer-calculator');
@@ -346,7 +346,7 @@ const analysisSchema = {
       enum: ['use', 'ignore', 'unresolved'],
     },
     knowledgeQuery: { type: 'string' },
-    qualification: qualificationSchema,
+    qualification: { anyOf: [qualificationSchema, { type: 'null' }] },
   },
   required: [
     'topic', 'interactionStage', 'desiredOutcome', 'customerEmotion',
@@ -424,7 +424,7 @@ const plainAnswerSchema = {
   required: ['reply', 'showOfferCards', 'quickReplies'],
 };
 
-const callOpenAi = async ({ schemaName, schema, input, maxOutputTokens, model, reasoningEffort = 'low', onReplyDelta, onMetric, signal }) => {
+const callOpenAi = async ({ schemaName, schema, input, maxOutputTokens, model, reasoningEffort = 'low', onReplyDelta, onReplyReady, onMetric, signal }) => {
   const started = performance.now();
   let firstTextMs = null;
   let usage = null;
@@ -456,7 +456,7 @@ const callOpenAi = async ({ schemaName, schema, input, maxOutputTokens, model, r
         input,
         max_output_tokens: maxOutputTokens,
         store: false,
-        ...(onReplyDelta ? { stream: true } : {}),
+        ...((onReplyDelta || onReplyReady) ? { stream: true } : {}),
         reasoning: { effort: reasoningEffort },
         text: {
           verbosity: 'low',
@@ -470,18 +470,23 @@ const callOpenAi = async ({ schemaName, schema, input, maxOutputTokens, model, r
       }),
     });
     let body;
-    if (response.ok && onReplyDelta) {
+    let earlyReply = null;
+    if (response.ok && (onReplyDelta || onReplyReady)) {
       let output = '';
       let emitted = '';
       await readEvents(response.body, event => {
         if (event.type === 'response.output_text.delta') {
           output += event.delta;
           if (output.length > 2_000_000) throw new Error('Response too large');
-          const prefix = replyPrefix(output);
+          const { text: prefix, complete } = replyState(output);
           if (prefix.length > emitted.length) {
             if (firstTextMs === null) firstTextMs = Math.round(performance.now() - started);
-            onReplyDelta(prefix.slice(emitted.length));
+            onReplyDelta?.(prefix.slice(emitted.length));
             emitted = prefix;
+          }
+          if (complete && earlyReply === null && prefix.trim()) {
+            earlyReply = prefix;
+            onReplyReady?.(prefix);
           }
         } else if (event.type === 'response.completed') {
           body = event.response;
@@ -512,6 +517,7 @@ const callOpenAi = async ({ schemaName, schema, input, maxOutputTokens, model, r
     if (schemaName === 'dealett_adviser_reply' && (typeof parsed.reply !== 'string' || !parsed.reply.trim())) {
       throw new Error('AI response has no reply');
     }
+    if (earlyReply !== null && parsed.reply !== earlyReply) throw new Error('AI reply changed after streaming');
     succeeded = true;
     return parsed;
   } catch (error) {
@@ -792,7 +798,7 @@ const analyzeCustomerMessage = ({ message, messages, qualification, language, pa
   input: [
     {
       role: 'system',
-      content: analysisInstructions,
+      content: analysisInstructions + '\nFor compact output, return qualification: null when this message introduces no new or changed customer facts. Otherwise use the original full qualification object. Previously confirmed facts are preserved by the backend; do not omit an explicit correction or withdrawal.',
     },
     ...trimMessages(messages),
     {
@@ -825,9 +831,9 @@ const generateAnswer = ({
   context,
   adaptiveQuestionPlan,
   questionFlowState,
-  onReplyDelta, onMetric, signal,
+  onReplyDelta, onReplyReady, onMetric, signal,
 }) => callOpenAi({
-  onReplyDelta, onMetric, signal,
+  onReplyDelta, onReplyReady, onMetric, signal,
   schemaName: 'dealett_adviser_reply',
   schema: offerCalculation ? answerSchema : plainAnswerSchema,
   maxOutputTokens: 700,
@@ -871,7 +877,7 @@ const createChatCompletion = async ({
   qualification = {},
   flowState = {},
   context = {},
-}, { onReplyDelta, onMetric, signal } = {}) => {
+}, { onReplyDelta, onReplyReady, onMetric, signal } = {}) => {
   const latestMessage = String(message || '').trim();
   if (!latestMessage && context?.quizHandoff !== true) {
     const error = new Error('Message is required');
@@ -922,7 +928,7 @@ const createChatCompletion = async ({
     !historicalQuizDeclined &&
     recommendationInProgress;
   const analyzedQualification = cleanAiQualification(
-    unavailableHistoricalQuizRequested ? {} : analysis.qualification,
+    unavailableHistoricalQuizRequested ? {} : (analysis.qualification || {}),
     {
       message: latestMessage,
       activeQuestionField: flowBase.activeQuestionField,
@@ -985,7 +991,7 @@ const createChatCompletion = async ({
     });
   onMetric?.({ stage: 'preparation', durationMs: Math.round(performance.now() - preparationStarted) });
   const answer = await generateAnswer({
-    onReplyDelta, onMetric, signal,
+    onReplyDelta, onReplyReady, onMetric, signal,
     message: latestMessage,
     messages,
     language: normalizedLanguage,

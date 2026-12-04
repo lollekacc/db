@@ -22,12 +22,13 @@ const readEvents = async (body, onEvent) => {
   if (buffer.trim()) throw new Error('Interrupted response stream');
 };
 
-const replyPrefix = (json) => {
+const replyState = (json) => {
   const start = /^\s*\{\s*"reply"\s*:\s*"/.exec(json);
-  if (!start) return '';
+  if (!start) return { text: '', complete: false };
   let end = start[0].length;
+  let complete = false;
   for (let i = end; i < json.length; i += 1) {
-    if (json[i] === '"') break;
+    if (json[i] === '"') { complete = true; break; }
     if (json[i] === '\\') {
       if (i + 1 >= json.length) break;
       if (json[i + 1] === 'u') {
@@ -38,7 +39,9 @@ const replyPrefix = (json) => {
     end = i + 1;
   }
   const value = JSON.parse('"' + json.slice(start[0].length, end) + '"');
-  return /[\uD800-\uDBFF]$/.test(value) ? value.slice(0, -1) : value;
+  return { text: /[\uD800-\uDBFF]$/.test(value) ? value.slice(0, -1) : value, complete };
 };
 
-module.exports = { readEvents, replyPrefix };
+const replyPrefix = json => replyState(json).text;
+
+module.exports = { readEvents, replyPrefix, replyState };

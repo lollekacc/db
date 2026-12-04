@@ -30,7 +30,7 @@
     "test:chat-ui-response": "node src/chatUiResponse.test.js",
     "test:chat-feedback": "node src/chatFeedback.test.js",
     "test:all": "npm run check && npm test",
-    "test:chat-stream": "node --test chat-stream.test.js",
+    "test:chat-stream": "node --test chat-stream.test.js chat-analysis-compact.test.js",
     "benchmark:chat": "node scripts/benchmark-chat.js",
     "export:conversations": "node scripts/export-conversations.js",
     "test:launch": "node --test launch-contract.test.js",

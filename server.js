@@ -259,6 +259,7 @@ const handleApi = async (request, response, requestUrl, context = {}) => {
           result = await createChatCompletion(body, {
             signal: chatController.signal,
             onMetric: metric => metrics.push(metric),
+            onReplyReady: streaming && body.voice === true ? text => emit('reply', { text }) : undefined,
             onReplyDelta: streaming ? delta => {
               if (firstTextMs === null) firstTextMs = Math.round(performance.now() - started);
               emit('delta', { text: delta });

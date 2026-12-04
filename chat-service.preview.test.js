@@ -13,7 +13,7 @@ setOpenAiTransportForTests(async (_url, options) => {
   if (request.text.format.name === 'dealett_customer_need') {
     assert.ok(request.text.format.schema.required.includes('offerPreference'));
     assert.match(request.input[0].content, /Treat streaming, watching streaming, and streamar as interest in streaming services/);
-    assert.ok(request.text.format.schema.properties.qualification.required.includes('monthlyBudget'));
+    assert.ok(request.text.format.schema.properties.qualification.anyOf[0].required.includes('monthlyBudget'));
     output = {
       interactionStage: 'solve', recommendationRequested: true,
       offerPreference: 'preview', resetRequested: false,

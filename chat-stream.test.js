@@ -270,3 +270,56 @@ test('server starts without database migrations when conversation storage is dis
     });
   });
 });
+
+test('complete reply detection keeps later caveats and escaped quotes together', () => {
+  const { replyState } = require('./chat-stream');
+  const text = 'Du kan spara. Men bara efter bindningstiden. "Villkor" gäller. Å😀';
+  const encoded = JSON.stringify({ reply: text, quickReplies: [] });
+  const end = ('{"reply":' + JSON.stringify(text)).length;
+  for (let i = 0; i < end; i++) assert.equal(replyState(encoded.slice(0, i)).complete, false);
+  assert.deepEqual(replyState(encoded.slice(0, end)), { text, complete: true });
+});
+
+test('voice receives the whole reply before metadata, once, and rejects later failure or changed text', async t => {
+  t.after(() => setOpenAiTransportForTests());
+  for (const mode of ['success', 'failed', 'changed']) {
+    const ready = [];
+    const text = 'Du kan spara. Men byteskostnaden måste först kontrolleras.';
+    const payload = { reply: text, showOfferCards: false, quickReplies: [] };
+    setOpenAiTransportForTests(async (_url, options) => {
+      const request = JSON.parse(options.body);
+      if (request.text.format.name === 'dealett_customer_need') return { ok: true, json: async () => ({ output_text: JSON.stringify(analysis) }) };
+      return { ok: true, body: (async function* () {
+        const prefix = '{"reply":' + JSON.stringify(text);
+        yield Buffer.from(frame({ type: 'response.output_text.delta', delta: prefix.slice(0, -1) }));
+        assert.deepEqual(ready, []);
+        yield Buffer.from(frame({ type: 'response.output_text.delta', delta: '"' }));
+        assert.deepEqual(ready, [text]);
+        yield Buffer.from(frame({ type: 'response.output_text.delta', delta: JSON.stringify(payload).slice(prefix.length) }));
+        assert.deepEqual(ready, [text]);
+        if (mode === 'failed') yield Buffer.from(frame({ type: 'response.failed' }));
+        else yield Buffer.from(frame({ type: 'response.completed', response: { status: 'completed', output_text: JSON.stringify({ ...payload, reply: mode === 'changed' ? 'Other text' : text }) } }));
+      })() };
+    });
+    const promise = createChatCompletion({ message: 'Hej' }, { onReplyReady: text => ready.push(text) });
+    if (mode === 'success') assert.equal((await promise).reply, text);
+    else await assert.rejects(promise);
+  }
+});
+
+test('only voice requests receive early reply events and late failure never emits done', async t => {
+  const server = createServer({ publicPreview: false });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { setOpenAiTransportForTests(); server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  for (const voice of [true, false]) for (const mode of ['success', 'failed']) {
+    setOpenAiTransportForTests(transport(mode));
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/chat`, {
+      method: 'POST', headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Hej', voice }),
+    });
+    const events = await response.text();
+    assert.equal(events.includes('event: reply\n'), voice);
+    assert.equal(events.includes('event: done\n'), mode === 'success');
+    if (voice && mode === 'success') assert(events.indexOf('event: reply\n') < events.indexOf('event: done\n'));
+    if (mode === 'failed') assert(events.includes('event: error\n'));
+  }
+});
