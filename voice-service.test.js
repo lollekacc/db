@@ -25,6 +25,11 @@ test('voice validates offers and keeps API credentials on the server', async () 
       },
     });
     assert.deepEqual(result, { sdp: 'v=0\r\nanswer' });
+    for (const code of ['insufficient_quota', 'credit_balance_exhausted']) {
+      await assert.rejects(createVoiceSession({ sdp: 'v=0' }, {
+        transport: async () => Response.json({ error: { code, type: 'insufficient_quota' } }, { status: 429 }),
+      }), { statusCode: 402, code: 'VOICE_QUOTA_EXHAUSTED' });
+    }
     for (const status of [401, 429, 500]) {
       await assert.rejects(createVoiceSession({ sdp: 'v=0' }, {
         transport: async () => new Response('private upstream details', { status }),
@@ -45,11 +50,11 @@ test('voice endpoint respects preview, method, origin and rate limits', async ()
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return { server, url: `http://127.0.0.1:${server.address().port}/api/voice/session` };
   };
-  for (const preview of [true, false]) {
-    const { server, url } = await start({ publicPreview: preview, legacyLimiter: { consume: key => ({ allowed: !key.startsWith('voice:') }) } });
+  for (const [preview, previewAiEnabled] of [[true, false], [true, true], [false, false]]) {
+    const { server, url } = await start({ publicPreview: preview, previewAiEnabled, legacyLimiter: { consume: key => ({ allowed: !key.startsWith('voice:') }) } });
     try {
       const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      assert.equal(response.status, preview ? 423 : 429);
+      assert.equal(response.status, preview && !previewAiEnabled ? 423 : 429);
       assert.equal((await fetch(url, { method: 'POST', headers: { Origin: 'https://untrusted.example' } })).status, 403);
       if (!preview) assert.equal((await fetch(url)).status, 405);
     } finally {

@@ -428,6 +428,11 @@ const callOpenAi = async ({ schemaName, schema, input, maxOutputTokens, model, r
   const started = performance.now();
   let firstTextMs = null;
   let usage = null;
+  let serviceTier = null;
+  const requestedServiceTier = String(process.env.OPENAI_SERVICE_TIER || '').trim().toLowerCase();
+  if (requestedServiceTier && !['auto', 'default', 'fast', 'priority'].includes(requestedServiceTier)) {
+    throw Object.assign(new Error('Invalid OPENAI_SERVICE_TIER'), { statusCode: 503 });
+  }
   let succeeded = false;
   if (!process.env.OPENAI_API_KEY) {
     const error = new Error('AI chat is unavailable because OPENAI_API_KEY is not configured');
@@ -447,6 +452,7 @@ const callOpenAi = async ({ schemaName, schema, input, maxOutputTokens, model, r
       signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
       body: JSON.stringify({
         model: model || process.env.OPENAI_MODEL || DEFAULT_MODEL,
+        ...(requestedServiceTier ? { service_tier: requestedServiceTier } : {}),
         input,
         max_output_tokens: maxOutputTokens,
         store: false,
@@ -488,6 +494,7 @@ const callOpenAi = async ({ schemaName, schema, input, maxOutputTokens, model, r
       body = await response.json().catch(() => ({}));
     }
     usage = body?.usage || null;
+    serviceTier = body?.service_tier || null;
     if (body?.status === 'incomplete') throw new Error('AI response exceeded its output limit');
     if (!response.ok) {
       const error = new Error(`OpenAI request failed with status ${response.status}`);
@@ -521,6 +528,7 @@ const callOpenAi = async ({ schemaName, schema, input, maxOutputTokens, model, r
       stage: schemaName === 'dealett_customer_need' ? 'analysis' : 'answer',
       durationMs: Math.round(performance.now() - started), firstTextMs,
       model: model || process.env.OPENAI_MODEL || DEFAULT_MODEL,
+      requestedServiceTier: requestedServiceTier || 'auto', serviceTier,
       inputCharacters: input.reduce((total, item) => total + String(item.content || '').length, 0),
       inputTokens: usage?.input_tokens ?? null,
       cachedInputTokens: usage?.input_tokens_details?.cached_tokens ?? null,

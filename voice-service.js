@@ -30,6 +30,12 @@ const createVoiceSession = async (body, { signal, transport = fetch } = {}) => {
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
   });
   if (!response.ok) {
+    if (response.status === 429) {
+      const failure = await response.json().catch(() => null);
+      if (['insufficient_quota', 'credit_balance_exhausted'].includes(failure?.error?.code) || failure?.error?.type === 'insufficient_quota') {
+        throw Object.assign(new Error('Voice service credits are exhausted'), { statusCode: 402, code: 'VOICE_QUOTA_EXHAUSTED' });
+      }
+    }
     throw Object.assign(new Error('Voice connection unavailable'), { statusCode: response.status === 429 ? 429 : 503 });
   }
   const sdp = await response.text();

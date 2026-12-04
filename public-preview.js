@@ -8,6 +8,9 @@ const previewRoutes = new Map([
 ]);
 
 const isPublicPreview = (environment = process.env) => environment.PUBLIC_PREVIEW !== 'false';
-const previewAllows = (pathname, method) => previewRoutes.get(pathname) === method;
+const previewAiRoutes = new Set(['/api/chat', '/api/voice/session']);
+const previewAllows = (pathname, method, aiEnabled = false) =>
+  previewRoutes.get(pathname) === method ||
+  (aiEnabled && method === 'POST' && previewAiRoutes.has(pathname));
 
 module.exports = { isPublicPreview, previewAllows };

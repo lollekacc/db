@@ -13,12 +13,12 @@ test('preview is the default and rejects all order and personal-data routes befo
   for (const value of [undefined, '', 'true', 'FALSE', '0']) assert.equal(isPublicPreview({ PUBLIC_PREVIEW: value }), true);
   assert.equal(isPublicPreview({ PUBLIC_PREVIEW: 'false' }), false);
   const runtime = { config: { demoMode: true, corsOrigins: ['http://localhost:3000'] }, get service() { throw new Error('Preview must never access customer services'); } };
-  const base = await listen(t, { publicPreview: true, platformRuntime: runtime });
+  const base = await listen(t, { publicPreview: true, previewAiEnabled: false, platformRuntime: runtime });
   const environment = await (await fetch(`${base}/api/public/v1/environment`)).json();
   assert.equal(environment.publicPreview, true);
   assert.equal(environment.demoMode, false);
   assert.equal(environment.ordersEnabled, false);
-  for (const route of ['/api/orders', '/api/public/v1/orders', '/api/bankid/start', '/api/bankid/collect', '/api/bankid/cancel', '/api/newsletter', '/api/chat', '/api/chat-feedback', '/api/public/v1/conversations', '/api/public/v1/conversations/anything/messages', '/api/translate']) {
+  for (const route of ['/api/orders', '/api/public/v1/orders', '/api/bankid/start', '/api/bankid/collect', '/api/bankid/cancel', '/api/newsletter', '/api/chat', '/api/voice/session', '/api/chat-feedback', '/api/public/v1/conversations', '/api/public/v1/conversations/anything/messages', '/api/translate']) {
     const response = await fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Demo-User': 'admin' }, body: '{invalid' });
     assert.equal(response.status, 423, route);
     assert.match((await response.json()).code, /^(ORDERS_DISABLED|PREVIEW_ONLY)$/);
@@ -49,7 +49,7 @@ test('preview capabilities and health work with conversation-only storage withou
     get repository() { throw new Error('Preview must not depend on the live database'); },
     get service() { throw new Error('Preview must not access customer services'); },
   };
-  const base = await listen(t, { publicPreview: true, conversationStorageOnly: true, platformRuntime: runtime });
+  const base = await listen(t, { publicPreview: true, previewAiEnabled: false, conversationStorageOnly: true, platformRuntime: runtime });
   for (const [route, expected] of [
     ['/api/public/v1/environment', { publicPreview: true, ordersEnabled: false, demoMode: false, chatEnabled: false }],
     ['/api/public/v1/health/live', { ok: true, status: 'live', publicPreview: true, ordersEnabled: false }],
@@ -73,4 +73,45 @@ test('orders remain disabled outside preview when live enablement or runtime is 
   delete process.env.LIVE_ORDERS_ENABLED;
   t.after(() => { if (previous === undefined) delete process.env.LIVE_ORDERS_ENABLED; else process.env.LIVE_ORDERS_ENABLED = previous; });
   for (const route of ['/api/orders', '/api/public/v1/orders']) assert.equal((await fetch(base + route, { method: 'POST', body: '{}' })).status, 423);
+});
+
+test('preview AI enables only chat and voice without accessing the platform', async t => {
+  const runtime = {
+    config: { corsOrigins: ['https://preview.dealett.se'] },
+    get service() { throw new Error('Preview AI must not access the platform'); },
+  };
+  const base = await listen(t, { publicPreview: true, previewAiEnabled: true, platformRuntime: runtime });
+  const environment = await (await fetch(base + '/api/public/v1/environment')).json();
+  assert.equal(environment.publicPreview, true);
+  assert.equal(environment.ordersEnabled, false);
+  assert.equal(environment.chatEnabled, true);
+  for (const route of ['/api/chat', '/api/voice/session']) {
+    const response = await fetch(base + route, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://preview.dealett.se' }, body: '{invalid',
+    });
+    assert.equal(response.status, 400, route);
+    assert.equal(response.headers.get('access-control-allow-origin'), 'https://preview.dealett.se');
+    assert.equal((await fetch(base + route)).status, 423, route);
+    assert.equal((await fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 400, route);
+  }
+  for (const route of ['/api/orders', '/api/newsletter', '/api/public/v1/conversations', '/api/bankid/start']) {
+    assert.equal((await fetch(base + route, { method: 'POST' })).status, 423, route);
+  }
+});
+
+test('preview AI is enabled by default with an explicit opt-out', async t => {
+  const previous = process.env.PUBLIC_PREVIEW_AI_ENABLED;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PUBLIC_PREVIEW_AI_ENABLED;
+    else process.env.PUBLIC_PREVIEW_AI_ENABLED = previous;
+  });
+  for (const [value, expected] of [[undefined, true], ['false', false], ['true', true]]) {
+    if (value === undefined) delete process.env.PUBLIC_PREVIEW_AI_ENABLED;
+    else process.env.PUBLIC_PREVIEW_AI_ENABLED = value;
+    const base = await listen(t, { publicPreview: true });
+    const environment = await (await fetch(base + '/api/public/v1/environment')).json();
+    assert.equal(environment.chatEnabled, expected);
+    const response = await fetch(base + '/api/voice/session', { method: 'POST', body: '{}' });
+    assert.equal(response.status, expected ? 400 : 423);
+  }
 });

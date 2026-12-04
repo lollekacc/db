@@ -501,6 +501,7 @@ const sendStaticFile = (request, response, requestUrl, root = ROOT) => {
 
 const createServer = (options = {}) => {
   const publicPreview = options.publicPreview ?? isPublicPreview();
+  const previewAiEnabled = options.previewAiEnabled ?? process.env.PUBLIC_PREVIEW_AI_ENABLED !== 'false';
   const conversationStorageOnly = options.conversationStorageOnly ?? process.env.DEALETT_CONVERSATION_STORAGE_ONLY === 'true';
   const conversationStorageEnabled = process.env.DEALETT_CONVERSATION_STORAGE_ENABLED !== 'false';
   let platformRuntime = options.platformRuntime || null;
@@ -560,7 +561,7 @@ const createServer = (options = {}) => {
     if (request.method !== 'OPTIONS') {
       if (requestUrl.pathname === '/api/public/v1/environment' && request.method === 'GET') {
         sendJson(response, 200, { publicPreview, demoMode: !publicPreview && platformRuntime?.config.demoMode === true,
-          ordersEnabled, accountsEnabled: false, chatEnabled: !publicPreview, newsletterEnabled: !publicPreview && getNewsletterStatus().enabled });
+          ordersEnabled, accountsEnabled: false, chatEnabled: !publicPreview || previewAiEnabled, newsletterEnabled: !publicPreview && getNewsletterStatus().enabled });
         return;
       }
       if (publicPreview && request.method === 'GET' && ['/api/public/v1/health/live', '/api/public/v1/health/ready'].includes(requestUrl.pathname)) {
@@ -576,7 +577,7 @@ const createServer = (options = {}) => {
         sendJson(response, 200, { enabled: false });
         return;
       }
-      if (publicPreview && requestUrl.pathname.startsWith('/api/') && !previewAllows(requestUrl.pathname, request.method)) {
+      if (publicPreview && requestUrl.pathname.startsWith('/api/') && !previewAllows(requestUrl.pathname, request.method, previewAiEnabled)) {
         sendJson(response, 423, { error: 'This service is not available in the public preview', code: 'PREVIEW_ONLY', correlationId });
         return;
       }
@@ -608,7 +609,7 @@ const createServer = (options = {}) => {
 
     const handledApi = await handleApi(request, response, requestUrl, {
       platformRuntime: conversationStorageOnly ? null : platformRuntime,
-      chatRuntime: platformRuntime,
+      chatRuntime: publicPreview ? null : platformRuntime,
       platformError,
       correlationId,
       legacyLimiter,

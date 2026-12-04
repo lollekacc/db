@@ -85,6 +85,50 @@ test('interrupted and failed AI streams cannot become successful answers', async
   }
 });
 
+test('Fast processing changes only the service tier and records the tier actually served', async t => {
+  const saved = process.env.OPENAI_SERVICE_TIER;
+  t.after(() => {
+    if (saved === undefined) delete process.env.OPENAI_SERVICE_TIER;
+    else process.env.OPENAI_SERVICE_TIER = saved;
+    setOpenAiTransportForTests();
+  });
+  delete process.env.OPENAI_SERVICE_TIER;
+  const baseline = [];
+  setOpenAiTransportForTests(transport('success', baseline));
+  const original = await createChatCompletion({ message: 'Hej' }, { onReplyDelta() {} });
+  for (const tier of ['fast', 'priority', 'default', 'auto']) {
+    process.env.OPENAI_SERVICE_TIER = tier;
+    const captured = [], metrics = [], deltas = [];
+    setOpenAiTransportForTests(async (url, options) => {
+      const response = await transport('success', captured)(url, options);
+      if (response.json) {
+        const body = await response.json();
+        return { ...response, json: async () => ({ ...body, service_tier: 'default' }) };
+      }
+      return { ...response, body: (async function* () {
+        for await (const chunk of response.body) {
+          yield Buffer.from(chunk.toString().replace('"status":"completed"', '"service_tier":"priority","status":"completed"'));
+        }
+      })() };
+    });
+    const result = await createChatCompletion({ message: 'Hej' }, {
+      onReplyDelta: delta => deltas.push(delta), onMetric: metric => metrics.push(metric),
+    });
+    assert.deepEqual(result, original);
+    assert.equal(deltas.join(''), result.reply);
+    assert.deepEqual(captured.map(({ service_tier, ...request }) => {
+      assert.equal(service_tier, tier);
+      return request;
+    }), baseline);
+    assert.equal(metrics[0].requestedServiceTier, tier);
+    assert.equal(metrics[0].serviceTier, 'default');
+    assert.equal(metrics[2].serviceTier, 'priority');
+  }
+  process.env.OPENAI_SERVICE_TIER = 'invalid';
+  setOpenAiTransportForTests(() => { assert.fail('Invalid tier must not reach the API'); });
+  await assert.rejects(createChatCompletion({ message: 'Hej' }), /Invalid OPENAI_SERVICE_TIER/);
+});
+
 test('HTTP route emits delta then done; failures use error without done', async () => {
   const server = createServer({ publicPreview: false });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
